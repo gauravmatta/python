@@ -24,7 +24,7 @@ for i, sentence in enumerate(sentences):
             wav = model.generate(
                 sentence,
                 language_id="hi",
-                audio_prompt_path="sample/voice/samplea.wav",
+                audio_prompt_path="sample/voice/sample.wav",
             )
         wavs.append(wav)
     except torch.cuda.OutOfMemoryError:
