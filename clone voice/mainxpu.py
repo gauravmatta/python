@@ -2,6 +2,19 @@ import os
 import re
 import torch
 import torchaudio
+
+# --- Patch: force all torch.load calls to map to CPU first.
+# Chatterbox's checkpoints have CUDA-tagged storage; on an XPU-only
+# torch build, torch.cuda.is_available() is False, so the default
+# restore path errors before remapping. Forcing map_location="cpu"
+# here sidesteps that — the library's own .to(device) calls (already
+# present after each load) then move tensors to XPU correctly.
+_original_load = torch.load
+def _patched_load(*args, **kwargs):
+    kwargs["map_location"] = "cpu"
+    return _original_load(*args, **kwargs)
+torch.load = _patched_load
+
 from chatterbox.mtl_tts import ChatterboxMultilingualTTS
 
 model = ChatterboxMultilingualTTS.from_pretrained(device="xpu")
