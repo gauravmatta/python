@@ -14,11 +14,16 @@ SEED = None  # None = different video each run; set to an int (e.g. 42) for the 
 # ============================================`===================
 
 import os  # For file paths, directory checks, and joining paths
+import gc  # For forcing garbage collection on OOM
 import random  # For generating a random seed when SEED is None
 import subprocess  # For running git clone and pip install in a subprocess
 import sys  # For sys.path (import search path), sys.executable (Python path), sys.exit
 
-# Path where this script file lives (e.g. D:\Udemy\AI COURSES\Ollama)
+# Reduce CUDA fragmentation and set a safer default allocation strategy if not already set.
+# The runtime error suggests: PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
+os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
+
+# Path where this script file lives (e.g. D:\\Udemy\\AI COURSES\\Ollama)
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 # Folder for the SkyReels-V2 repo; we expect it next to this script (e.g. ...\Ollama\SkyReels-V2)
 REPO_DIR = os.path.join(SCRIPT_DIR, "SkyReels-V2")
@@ -220,37 +225,88 @@ def main():
     )
 
     print("Generating video...")
-    # torch.amp.autocast("cuda"): Automatically uses bfloat16/float16 on GPU ops for speed (2x faster than float32).
-    # torch.no_grad(): Disables gradient tracking (we're doing inference, not training) - saves memory and speed.
-    # Together these optimize performance: faster generation, lower VRAM, minimal quality impact.
-    with torch.amp.autocast("cuda", dtype=pipe.transformer.dtype), torch.no_grad():
-        # Call the pipeline to generate video frames. This is the main computation - can take minutes.
-        video_frames = pipe(
-            prompt=prompt,  # Your text description (what to generate)
-            negative_prompt=negative_prompt,  # What to avoid (improves quality by steering away from failures)
-            image=None,  # For image-to-video: provide PIL Image. None = text-to-video only.
-            end_image=None,  # Optional: guide the last frame toward this image (rarely used)
-            height=height,  # Output height in pixels (must match model training resolution)
-            width=width,  # Output width in pixels
-            num_frames=num_frames,  # Total frames to generate (determines video length)
-            num_inference_steps=inference_steps,  # Denoising steps (more = better quality, slower)
-            shift=shift,  # Flow-matching scheduler parameter (controls noise schedule)
-            guidance_scale=guidance_scale,  # Prompt adherence strength (higher = stricter to prompt)
-            generator=torch.Generator(device="cuda").manual_seed(seed),  # Random number generator with fixed seed
-            overlap_history=overlap_history,  # Frames to overlap between chunks (for long videos)
-            addnoise_condition=20,  # Adds slight noise to conditioning for smoother long videos.
-            # Effect: Higher (30-50) = smoother but may reduce consistency.
-            # Lower (10-15) = sharper but may have visible transitions.
-            # 20 is a good default. Only matters for videos > base_num_frames.
-            base_num_frames=base_num_frames,  # Chunk size for diffusion forcing (how many frames per chunk)
-            ar_step=0,  # Autoregressive step count. 0 = synchronous (all frames at once).
-            # Higher (5-10) = asynchronous (generates in blocks, slower but better
-            # for very long videos). 0 is recommended for videos < 30 seconds.
-            causal_block_size=1,  # Only used when ar_step > 0. Size of causal attention blocks.
-            # Ignored when ar_step=0. Keep at 1 unless using async mode.
-            fps=fps,  # Frames per second (for metadata and playback speed)
-        )[0]  # pipe() returns a list of video frame arrays. [0] gets the first (only) element.
-        # Each frame is a numpy array shape (height, width, 3) with RGB values 0-255.
+    try:
+        # torch.amp.autocast("cuda"): Automatically uses bfloat16/float16 on GPU ops for speed.
+        # torch.no_grad(): Disables gradient tracking (we're doing inference, not training).
+        with torch.amp.autocast("cuda", dtype=pipe.transformer.dtype), torch.no_grad():
+            # Call the pipeline to generate video frames. This is the main computation - can take minutes.
+            video_frames = pipe(
+                prompt=prompt,  # Your text description (what to generate)
+                negative_prompt=negative_prompt,  # What to avoid (improves quality by steering away from failures)
+                image=None,  # For image-to-video: provide PIL Image. None = text-to-video only.
+                end_image=None,  # Optional: guide the last frame toward this image (rarely used)
+                height=height,  # Output height in pixels (must match model training resolution)
+                width=width,  # Output width in pixels
+                num_frames=num_frames,  # Total frames to generate (determines video length)
+                num_inference_steps=inference_steps,  # Denoising steps (more = better quality, slower)
+                shift=shift,  # Flow-matching scheduler parameter (controls noise schedule)
+                guidance_scale=guidance_scale,  # Prompt adherence strength (higher = stricter to prompt)
+                generator=torch.Generator(device="cuda").manual_seed(seed),  # Random number generator with fixed seed
+                overlap_history=overlap_history,  # Frames to overlap between chunks (for long videos)
+                addnoise_condition=20,  # Adds slight noise to conditioning for smoother long videos.
+                # Effect: Higher (30-50) = smoother but may reduce consistency.
+                # Lower (10-15) = sharper but may have visible transitions.
+                # 20 is a good default. Only matters for videos > base_num_frames.
+                base_num_frames=base_num_frames,  # Chunk size for diffusion forcing (how many frames per chunk)
+                ar_step=0,  # Autoregressive step count. 0 = synchronous (all frames at once).
+                # Higher (5-10) = asynchronous (generates in blocks, slower but better
+                # for very long videos). 0 is recommended for videos < 30 seconds.
+                causal_block_size=1,  # Only used when ar_step > 0. Size of causal attention blocks.
+                # Ignored when ar_step=0. Keep at 1 unless using async mode.
+                fps=fps,  # Frames per second (for metadata and playback speed)
+            )[0]
+    except torch.cuda.OutOfMemoryError as e:
+        print("CUDA OutOfMemoryError during generation. Attempting safe-retry with cleanup and offload...")
+        # Free caches and try a memory-reduced retry
+        try:
+            del video_frames
+        except NameError:
+            pass
+        del pipe
+        torch.cuda.empty_cache()
+        gc.collect()
+        try:
+            torch.cuda.reset_peak_memory_stats()
+        except Exception:
+            pass
+        # Ensure allocator hint is present
+        os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
+
+        print("Re-creating pipeline with offload=True and weight_dtype=torch.float16 to reduce VRAM usage...")
+        pipe = DiffusionForcingPipeline(
+            model_path,  # Path to model folder (contains config.json, *.safetensors, VAE weights)
+            dit_path=model_path,  # Same path (DIT = Diffusion Transformer, the core model)
+            device=torch.device("cuda"),  # Run on GPU (required for video generation)
+            weight_dtype=torch.float16,  # Use float16 precision: lower VRAM than bfloat16 on many setups
+            use_usp=False,  # USP = multi-GPU acceleration. False = single GPU (simpler, works for most)
+            offload=True,  # Offload some model weights to CPU RAM when not in use to reduce peak VRAM
+        )
+        try:
+            with torch.amp.autocast("cuda", dtype=torch.float16), torch.no_grad():
+                video_frames = pipe(
+                    prompt=prompt,
+                    negative_prompt=negative_prompt,
+                    image=None,
+                    end_image=None,
+                    height=height,
+                    width=width,
+                    num_frames=num_frames,
+                    num_inference_steps=inference_steps,
+                    shift=shift,
+                    guidance_scale=guidance_scale,
+                    generator=torch.Generator(device="cuda").manual_seed(seed),
+                    overlap_history=overlap_history,
+                    addnoise_condition=20,
+                    base_num_frames=base_num_frames,
+                    ar_step=0,
+                    causal_block_size=1,
+                    fps=fps,
+                )[0]
+        except Exception as e2:
+            print("Retry also failed:", repr(e2))
+            print("Suggestions: reduce resolution (height/width), reduce DURATION_SECONDS, reduce num_inference_steps, or run on a GPU with more VRAM. Also consider setting PYTORCH_CUDA_ALLOC_CONF=max_split_size_mb:<N> or expandable_segments:True in your environment.")
+            raise
+    # Each frame is a numpy array shape (height, width, 3) with RGB values 0-255.
 
     # ============ SECTION 4: Save video file ============
     output_path = os.path.join(SCRIPT_DIR, "output1.mp4")
