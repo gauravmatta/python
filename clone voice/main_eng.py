@@ -22,12 +22,19 @@ except:
         PerthImplicitWatermarker = MockWatermarker
     sys.modules['perth'] = MockPerth()
 
-from chatterbox.tts import ChatterboxTTS
+try:
+    from chatterbox.tts import ChatterboxTTS
+except ImportError as exc:
+    raise SystemExit(
+        "Chatterbox import failed. Install a NumPy version compatible with numba/librosa: "
+        "python -m pip install 'numpy<2.5'"
+    ) from exc
 
 # English-only version of main.py
-print("Loading model... (this may take a moment)")
-model = ChatterboxTTS.from_pretrained(device="cuda")
-print(f"✓ Model loaded on CUDA (sample rate: {model.sr}Hz)")
+device = "cuda" if torch.cuda.is_available() else "cpu"
+print(f"Loading model on {device}... (this may take a moment)")
+model = ChatterboxTTS.from_pretrained(device=device)
+print(f"✓ Model loaded on {device.upper()} (sample rate: {model.sr}Hz)")
 
 with open("sample/text/read.txt", "r", encoding="utf-8") as f:
     text = f.read()
@@ -42,7 +49,13 @@ for i, sentence in enumerate(sentences):
     print(f"[{i+1}/{len(sentences)}] {sentence[:50]}...")
     torch.cuda.empty_cache()
     try:
-        with torch.autocast("cuda", dtype=torch.float16):
+        if device == "cuda":
+            with torch.autocast("cuda", dtype=torch.float16):
+                wav = model.generate(
+                    sentence,
+                    audio_prompt_path="sample/voice/sample.wav",
+                )
+        else:
             wav = model.generate(
                 sentence,
                 audio_prompt_path="sample/voice/sample.wav",
