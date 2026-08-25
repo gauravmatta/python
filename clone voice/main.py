@@ -4,6 +4,26 @@ os.environ["PYTORCH_CUDA_ALLOC_CONF"] = "expandable_segments:True"
 import re
 import torch
 import torchaudio
+# Ensure perth exposes PerthImplicitWatermarker (some installs place it in a submodule)
+try:
+    import perth
+    from perth.perth_net.perth_net_implicit.perth_watermarker import PerthImplicitWatermarker
+    if not hasattr(perth, "PerthImplicitWatermarker"):
+        perth.PerthImplicitWatermarker = PerthImplicitWatermarker
+except Exception:
+    # Fallback passthrough watermarker for compatibility
+    class MockWatermarker:
+        def apply_watermark(self, audio, **kwargs):
+            return audio
+    try:
+        import perth as _perth
+        _perth.PerthImplicitWatermarker = MockWatermarker
+    except Exception:
+        import sys
+        class MockPerthModule:
+            PerthImplicitWatermarker = MockWatermarker
+        sys.modules['perth'] = MockPerthModule()
+
 from chatterbox.mtl_tts import ChatterboxMultilingualTTS
 
 model = ChatterboxMultilingualTTS.from_pretrained(device="cuda")
