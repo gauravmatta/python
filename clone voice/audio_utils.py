@@ -9,7 +9,7 @@ except Exception:
     _HAS_SOX = False
 
 
-def _enhance_with_sox(wav: torch.Tensor, sr: int, highpass: int, lowpass: int, tempo: float, compand: bool, normalize: bool, eq_center: int = 2500, eq_gain_db: float = 6.0):
+def _enhance_with_sox(wav: torch.Tensor, sr: int, highpass: int, lowpass: int, tempo: float, compand: bool, normalize: bool, eq_center: int = 2500, eq_gain_db: float = 4.0):
     # Mirror previous sox-based approach
     if wav.dim() == 1:
         wav = wav.unsqueeze(0)
@@ -33,7 +33,7 @@ def _enhance_with_sox(wav: torch.Tensor, sr: int, highpass: int, lowpass: int, t
     return enhanced
 
 
-def _enhance_with_librosa(wav: torch.Tensor, sr: int, highpass: int, lowpass: int, tempo: float, compand: bool, normalize: bool, eq_center: int = 2500, eq_gain_db: float = 6.0):
+def _enhance_with_librosa(wav: torch.Tensor, sr: int, highpass: int, lowpass: int, tempo: float, compand: bool, normalize: bool, eq_center: int = 2500, eq_gain_db: float = 4.0):
     import numpy as np
     import librosa
     from scipy.signal import butter, filtfilt
@@ -80,15 +80,14 @@ def _enhance_with_librosa(wav: torch.Tensor, sr: int, highpass: int, lowpass: in
 
         # Mild compression: soft clipping via tanh (fallback simple compressor)
         if compand:
-            y = np.tanh(y * 1.2)
+            y = np.tanh(y * 0.8)
 
         # Apply simple band boost around eq_center if requested
         if eq_gain_db is not None and abs(float(eq_gain_db)) > 0.01:
             from scipy.signal import butter, filtfilt
             center = float(eq_center)
-            # define band around center (octave-ish width)
-            lowcut = max(10.0, center / 1.5)
-            highcut = min(sr // 2 - 1, center * 1.5)
+            lowcut = max(10.0, center / 1.6)
+            highcut = min(sr // 2 - 1, center * 1.6)
             if lowcut < highcut:
                 b_bp, a_bp = butter(2, [lowcut / (0.5 * sr), highcut / (0.5 * sr)], btype='band')
                 try:
@@ -97,8 +96,7 @@ def _enhance_with_librosa(wav: torch.Tensor, sr: int, highpass: int, lowpass: in
                     from scipy.signal import lfilter
                     band = lfilter(b_bp, a_bp, y)
                 gain_lin = 10 ** (float(eq_gain_db) / 20.0)
-                # add boosted band scaled by (gain_lin - 1)
-                y = y + (gain_lin - 1.0) * band
+                y = y + (gain_lin - 1.0) * 0.45 * band
 
         # Normalize to peak -0.01
         if normalize:
@@ -120,7 +118,7 @@ def _enhance_with_librosa(wav: torch.Tensor, sr: int, highpass: int, lowpass: in
     return torch.from_numpy(out)
 
 
-def enhance_audio_tensor(wav: torch.Tensor, sr: int, highpass: int = 80, lowpass: int = 14000, tempo: float = 0.95, compand: bool = True, normalize: bool = True, eq_center: int = 2500, eq_gain_db: float = 6.0) -> torch.Tensor:
+def enhance_audio_tensor(wav: torch.Tensor, sr: int, highpass: int = 80, lowpass: int = 14000, tempo: float = 0.98, compand: bool = False, normalize: bool = True, eq_center: int = 2500, eq_gain_db: float = 4.0) -> torch.Tensor:
     """Enhance waveform with either sox (fast) or librosa/scipy fallback.
 
     tempo: <1.0 slows down, >1.0 speeds up. Default 0.95 (5% slower).
@@ -139,12 +137,7 @@ def enhance_audio_tensor(wav: torch.Tensor, sr: int, highpass: int = 80, lowpass
 def save_enhanced(wav: torch.Tensor, sr: int, out_path: str, **kwargs):
     """Enhance and save to out_path (overwrites if exists).
 
-    kwargs are forwarded to enhance_audio_tensor (tempo, compand, etc.).
-    Supports additional eq_center and eq_gain_db kwargs for presence boost.
-    """
-    """Enhance and save to out_path (overwrites if exists).
-
-    kwargs are forwarded to enhance_audio_tensor (tempo, compand, etc.).
+    kwargs are forwarded to enhance_audio_tensor (tempo, compand, eq_center, eq_gain_db, etc.).
     """
     enhanced = enhance_audio_tensor(wav, sr, **kwargs)
     # Ensure CPU tensor for saving

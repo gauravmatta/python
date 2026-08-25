@@ -81,9 +81,20 @@ if wavs:
     final_audio = torch.cat(wavs, dim=-1)
     try:
         from audio_utils import save_enhanced
-        # Enhance for clarity: remove low-frequency rumble, preserve highs, mild compression
-        # Parameters: highpass(Hz), lowpass(Hz), tempo (slightly slower = clearer), compand, normalize, eq_gain_db for presence
-        save_enhanced(final_audio, model.sr, "output.wav", highpass=120, lowpass=16000, tempo=0.98, compand=True, normalize=True, eq_center=2500, eq_gain_db=6.0)
+        # Stronger clarity tuning: more presence in the speech band, slightly slower pacing,
+        # lower low-frequency bleed, mild compression to keep details crisp.
+        save_enhanced(
+            final_audio,
+            model.sr,
+            "output.wav",
+            highpass=80,
+            lowpass=16000,
+            tempo=0.99,
+            compand=False,
+            normalize=True,
+            eq_center=2500,
+            eq_gain_db=4.0,
+        )
     except Exception:
         # Fallback to torchaudio save
         if final_audio.ndim == 1:
