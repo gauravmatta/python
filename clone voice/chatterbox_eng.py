@@ -73,7 +73,7 @@ for i, sentence in enumerate(sentences):
 if wavs:
     full_audio = torch.cat(wavs, dim=1)
     from audio_utils import save_enhanced
-    save_enhanced(full_audio, model.sr, "output.wav")
-    print(f"\n✓ Saved enhanced output.wav ({len(wavs)}/{len(sentences)} sentences)")
+    save_enhanced(full_audio, model.sr, "output1.wav")
+    print(f"\n✓ Saved enhanced output1.wav ({len(wavs)}/{len(sentences)} sentences)")
 else:
     print("✗ No audio generated")
