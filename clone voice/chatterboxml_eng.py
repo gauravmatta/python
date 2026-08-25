@@ -14,7 +14,6 @@ class MockWatermarker:
 try:
     import perth
     if not hasattr(perth, 'PerthImplicitWatermarker'):
-        # Try to import the implementation and expose it
         try:
             from perth.perth_net.perth_net_implicit.perth_watermarker import PerthImplicitWatermarker
             perth.PerthImplicitWatermarker = PerthImplicitWatermarker
@@ -83,8 +82,8 @@ if wavs:
     try:
         from audio_utils import save_enhanced
         # Enhance for clarity: remove low-frequency rumble, preserve highs, mild compression
-        # Parameters: highpass(Hz), lowpass(Hz), tempo (slightly slower = clearer), compand, normalize
-        save_enhanced(final_audio, model.sr, "output.wav", highpass=120, lowpass=16000, tempo=0.98, compand=True, normalize=True)
+        # Parameters: highpass(Hz), lowpass(Hz), tempo (slightly slower = clearer), compand, normalize, eq_gain_db for presence
+        save_enhanced(final_audio, model.sr, "output.wav", highpass=120, lowpass=16000, tempo=0.98, compand=True, normalize=True, eq_center=2500, eq_gain_db=6.0)
     except Exception:
         # Fallback to torchaudio save
         if final_audio.ndim == 1:
