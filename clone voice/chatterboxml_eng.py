@@ -1,6 +1,8 @@
 import os
 os.environ["PYTORCH_CUDA_ALLOC_CONF"] = "expandable_segments:True"
 os.environ["CUDA_LAUNCH_BLOCKING"] = "1"
+# Show transformer details for invalid generation flags (helps debug unexpected kwargs)
+os.environ["TRANSFORMERS_VERBOSITY"] = "info"
 
 import re
 import sys
@@ -79,28 +81,59 @@ for i, sentence in enumerate(sentences):
 if wavs:
     # concatenate along time dimension (assumes shape [1, T] or [C, T])
     final_audio = torch.cat(wavs, dim=-1)
+    import tempfile
+    tmp_wav = None
     try:
-        from audio_utils import save_enhanced
-        # Stronger clarity tuning: more presence in the speech band, slightly slower pacing,
-        # lower low-frequency bleed, mild compression to keep details crisp.
-        save_enhanced(
-            final_audio,
-            model.sr,
-            "output.wav",
-            highpass=80,
-            lowpass=16000,
-            tempo=0.99,
-            compand=False,
-            normalize=True,
-            eq_center=2500,
-            eq_gain_db=4.0,
-        )
-    except Exception:
-        # Fallback to torchaudio save
-        if final_audio.ndim == 1:
-            ta.save("output.wav", final_audio.unsqueeze(0), model.sr)
+        tmp_wav = tempfile.NamedTemporaryFile(suffix=".wav", delete=False).name
+        try:
+            from audio_utils import save_enhanced
+            # Stronger clarity tuning: more presence in the speech band, slightly slower pacing,
+            # lower low-frequency bleed, mild compression to keep details crisp.
+            save_enhanced(
+                final_audio,
+                model.sr,
+                tmp_wav,
+                highpass=80,
+                lowpass=16000,
+                tempo=0.99,
+                compand=False,
+                normalize=True,
+                eq_center=2500,
+                eq_gain_db=4.0,
+            )
+        except Exception:
+            # Fallback to torchaudio save to temporary WAV
+            if final_audio.ndim == 1:
+                ta.save(tmp_wav, final_audio.unsqueeze(0), model.sr)
+            else:
+                ta.save(tmp_wav, final_audio, model.sr)
+
+        out_mp3 = "output.mp3"
+        converted = False
+        # Preferred conversion using pydub (requires ffmpeg)
+        try:
+            from pydub import AudioSegment
+            AudioSegment.from_wav(tmp_wav).export(out_mp3, format="mp3", bitrate="192k")
+            converted = True
+        except Exception:
+            # Fallback: try torchaudio save with mp3 format (depends on build)
+            try:
+                wav_waveform, sr = ta.load(tmp_wav)
+                ta.save(out_mp3, wav_waveform, sr, format="mp3")
+                converted = True
+            except Exception as e:
+                print(f"⚠ Failed to convert to MP3: {e}")
+                converted = False
+
+        if converted:
+            try:
+                os.remove(tmp_wav)
+            except Exception:
+                pass
+            print(f"\n✓ Saved {out_mp3} ({len(wavs)}/{len(sentences)} sentences)")
         else:
-            ta.save("output.wav", final_audio, model.sr)
-    print(f"\n✓ Saved output.wav ({len(wavs)}/{len(sentences)} sentences)")
+            print(f"\n✓ Saved {tmp_wav} (MP3 conversion failed) ({len(wavs)}/{len(sentences)} sentences)")
+    except Exception as e:
+        print(f"✗ Failed to save audio: {e}")
 else:
     print("✗ No audio generated")
