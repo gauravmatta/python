@@ -1,7 +1,20 @@
-Once upon a time, there was a sweet little girl loved by everyone who met her—but most of all by her grandmother. The old woman adored her so much that she made her a small red velvet hood. It suited her perfectly, and from that day on, everyone called her Little Red Riding Hood.
-
-One morning, her mother said, “Come, Little Red Riding Hood, here’s a piece of cake and a bottle of wine. Take them to your grandmother—she’s sick and weak, and this will do her good. Go before it gets too hot, and remember to walk carefully. Don’t stray from the path, or you might fall and break the bottle. And when you arrive, don’t forget to say good morning before you peek around her room.”
-
-“I’ll be careful, Mother,” said Little Red Riding Hood, and she promised with a smile.
-
-The grandmother lived deep in the forest, about half a league from the village. Just as Little Red Riding Hood entered the woods, a wolf appeared on the path. She didn’t know what a wicked creature he was and felt no fear at all.
+About Circle
+Hello Friends today we will discuss about circle.
+A circle is a plane figure that is perfectly round and has no corners or edges.
+It is defined by its center point and the distance from the center to any point on the circle, which is called the radius.
+The circle is a fundamental shape in geometry and has been studied for thousands of years.
+A circle is a simple closed shape in Euclidean geometry.
+It is the set of all points in a plane that are at a given distance from a given point, the center.
+The distance between any point of the circle and the center is called the radius. The diameter of a circle is twice the radius.
+The circumference is the distance around the circle, and it can be calculated using the formula C = 2πr, where r is the radius.
+Circles have many properties and applications in mathematics, physics, engineering, and art.
+It is a closed curve that divides the plane into an interior and exterior region, and it is often used to represent concepts such as unity, infinity, and cycles.
+A circle is a collection of points in a plane that are equidistant from a fixed point called the center.
+The distance from the center to any point on the circle is called the radius, and the distance across the circle through the center is called the diameter.
+The circumference of a circle is the distance around it, and it can be calculated using the formula C = 2πr, where r is the radius.
+Circles have many properties and applications in mathematics, physics, engineering, and art.
+The center of the circle lies at the intersection of all diameters, and it is the point from which all points on the circle are equidistant.
+A line segment that connects two points on the circle is called a chord, and the longest chord is the diameter.
+The longest chord of a circle is the diameter, which passes through the center and divides the circle into two equal halves.
+The length of the boundary of a circle is called the circumference, and it can be calculated using the formula C = 2πr, where r is the radius.
+The area of a circle is the amount of space enclosed by the circle, and it can be calculated using the formula A = πr², where r is the radius.
