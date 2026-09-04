@@ -85,35 +85,62 @@ if wavs:
     tmp_wav = None
     try:
         tmp_wav = tempfile.NamedTemporaryFile(suffix=".wav", delete=False).name
+        # Desired playback tempo: <1.0 slows down, >1.0 speeds up. Make speech a bit slower.
+        tempo_value = 0.92
         try:
             from audio_utils import save_enhanced
-            # Stronger clarity tuning: more presence in the speech band, slightly slower pacing,
-            # lower low-frequency bleed, mild compression to keep details crisp.
+            # Enhanced clarity: stronger presence boost, mild companding, and controlled tempo to match sample.
             save_enhanced(
                 final_audio,
                 model.sr,
                 tmp_wav,
                 highpass=80,
-                lowpass=16000,
-                tempo=0.99,
-                compand=False,
+                lowpass=14000,
+                tempo=tempo_value,
+                compand=True,
                 normalize=True,
-                eq_center=2500,
-                eq_gain_db=4.0,
+                eq_center=2000,
+                eq_gain_db=6.0,
             )
         except Exception:
-            # Fallback to torchaudio save to temporary WAV
+            # Fallback: apply SOX-like effects via torchaudio.sox_effects to improve clarity and match sample tone.
             if final_audio.ndim == 1:
-                ta.save(tmp_wav, final_audio.unsqueeze(0), model.sr)
+                wave = final_audio.unsqueeze(0)
             else:
-                ta.save(tmp_wav, final_audio, model.sr)
+                wave = final_audio
+
+            try:
+                effects = [
+                    ["tempo", str(tempo_value)],
+                    ["highpass", "80"],
+                    ["lowpass", "14000"],
+                    ["equalizer", "2000", "1.0", "6.0"],
+                    ["gain", "-n", "-3"]
+                ]
+                processed_wave, out_sr = ta.sox_effects.apply_effects_tensor(wave, model.sr, effects)
+                # apply_effects_tensor returns (waveform, sample_rate)
+                # save with the model's sample rate for compatibility
+                ta.save(tmp_wav, processed_wave, model.sr)
+            except Exception:
+                # If sox effects aren't available, fall back to resampling tempo trick
+                if abs(tempo_value - 1.0) < 1e-6:
+                    ta.save(tmp_wav, wave, model.sr)
+                else:
+                    factor = 1.0 / tempo_value
+                    new_sr = max(1, int(model.sr * factor))
+                    try:
+                        resampler = ta.transforms.Resample(orig_freq=model.sr, new_freq=new_sr)
+                        resampled = resampler(wave)
+                        ta.save(tmp_wav, resampled, model.sr)
+                    except Exception:
+                        ta.save(tmp_wav, wave, model.sr)
 
         out_mp3 = "output.mp3"
         converted = False
         # Preferred conversion using pydub (requires ffmpeg)
         try:
             from pydub import AudioSegment
-            AudioSegment.from_wav(tmp_wav).export(out_mp3, format="mp3", bitrate="192k")
+            AudioSegment.from_wav(tmp_wav).export(out_mp3, format="mp3", bitrate="256k")
             converted = True
         except Exception:
             # Fallback: try torchaudio save with mp3 format (depends on build)
