@@ -5,7 +5,7 @@ Timeframe : 15-minute candles (last 5 trading days via yfinance)
 Data      : yfinance (.NS suffix) for equity; nselib for options
 F&O list  : fetched dynamically from nselib.capital_market.fno_equity_list()
 
-Output    : Matching stocks + their nearest-expiry ATM CE/PE option details.
+Output    : Matching stocks + trade levels + nearest-expiry ATM CE/PE options.
 """
 
 import os
@@ -74,6 +74,42 @@ def _fetch_15min(symbol: str) -> pd.DataFrame | None:
         return df.sort_values("Date").reset_index(drop=True)
     except Exception:
         return None
+
+
+# ---------------------------------------------------------------------------
+# Trade level calculator
+# ---------------------------------------------------------------------------
+
+def _trade_levels(hammer_high: float, hammer_low: float,
+                  df: pd.DataFrame, rr1: float = 1.5, rr2: float = 2.0) -> dict:
+    """
+    Compute buy price, stop loss, targets, and nearest resistance.
+
+    Buy  = 0.1% above hammer high  (breakout entry)
+    SL   = 0.1% below hammer low   (invalidation)
+    T1   = buy + rr1 × risk
+    T2   = buy + rr2 × risk
+    Resistance = highest high in the last 20 candles (excluding current)
+    """
+    buf   = 0.001
+    buy   = round(hammer_high * (1 + buf), 2)
+    sl    = round(hammer_low  * (1 - buf), 2)
+    risk  = round(buy - sl, 2)
+    t1    = round(buy + rr1 * risk, 2)
+    t2    = round(buy + rr2 * risk, 2)
+
+    # nearest resistance: highest high in the prior 20 candles
+    recent_highs = pd.to_numeric(df["High"].iloc[-21:-1], errors="coerce")
+    resistance   = round(float(recent_highs.max()), 2) if not recent_highs.empty else None
+
+    return {
+        "buy":        buy,
+        "sl":         sl,
+        "risk":       risk,
+        "t1":         t1,
+        "t2":         t2,
+        "resistance": resistance,
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -192,40 +228,61 @@ def main():
     print(f"  HAMMER IN DOWNTREND  |  15-min  |  {len(result)} match(es)")
     print(sep)
 
-    # --- Step 3: fetch ATM options for each match ---
-    print("  Fetching ATM options for matching stocks ...\n")
-    rows = []
-    for _, row in result.iterrows():
-        sym   = row["symbol"]
-        spot  = float(row["close"])
-        candle_time = pd.Timestamp(row["date"]).strftime("%Y-%m-%d %H:%M")
-        vol_ok = "YES" if row["volume_confirmed"] else "no"
+    # --- Step 3: enrich each match with trade levels + ATM options ---
+    print("  Computing trade levels and fetching ATM options ...\n")
 
-        opts = _get_atm_options(sym, spot)
+    for idx, (_, row) in enumerate(result.iterrows(), 1):
+        sym         = row["symbol"]
+        spot        = float(row["close"])
+        h_high      = float(row["high"])
+        h_low       = float(row["low"])
+        candle_time = pd.Timestamp(row["date"]).strftime("%Y-%m-%d %H:%M")
+        vol_tag     = "YES (volume confirmed)" if row["volume_confirmed"] else "no"
+
+        levels = _trade_levels(h_high, h_low, price_data[sym])
+        opts   = _get_atm_options(sym, spot)
         time.sleep(0.4)
 
-        rows.append({
-            "Symbol":      sym,
-            "Candle Time": candle_time,
-            "Spot":        f"{spot:.2f}",
-            "Vol OK":      vol_ok,
-            "Expiry":      opts.get("expiry", "—"),
-            "CE Strike":   opts.get("ce_strike", "—"),
-            "CE LTP":      f"{opts['ce_ltp']:.2f}" if "ce_ltp" in opts else "—",
-            "CE OI":       opts.get("ce_oi", "—"),
-            "CE ΔOI":      opts.get("ce_chg_oi", "—"),
-            "PE Strike":   opts.get("pe_strike", "—"),
-            "PE LTP":      f"{opts['pe_ltp']:.2f}" if "pe_ltp" in opts else "—",
-            "PE OI":       opts.get("pe_oi", "—"),
-            "PE ΔOI":      opts.get("pe_chg_oi", "—"),
-        })
+        bar = "─" * 60
+        print(f"[{idx}]  {sym}   {candle_time}   Vol: {vol_tag}")
+        print(f"  {bar}")
 
-    display = pd.DataFrame(rows)
-    print(display.to_string(index=False))
-    print(sep)
+        # --- stock trade levels ---
+        res_note = (f"  (resistance at {levels['resistance']:.2f})"
+                    if levels["resistance"] else "")
+        print(f"  {'Spot':<10}: {spot:.2f}")
+        print(f"  {'Buy above':<10}: {levels['buy']:.2f}   ← enter on breakout above hammer high")
+        print(f"  {'Stop Loss':<10}: {levels['sl']:.2f}   ← exit if price falls below hammer low")
+        print(f"  {'Risk/share':<10}: {levels['risk']:.2f}")
+        print(f"  {'Target 1':<10}: {levels['t1']:.2f}   (+{levels['risk']*1.5:.2f} | 1.5:1 R:R)")
+        print(f"  {'Target 2':<10}: {levels['t2']:.2f}   (+{levels['risk']*2.0:.2f} | 2.0:1 R:R){res_note}")
+
+        # --- options ---
+        if opts:
+            exp = opts["expiry"]
+            print(f"  {bar}")
+            print(f"  Options  (Expiry: {exp})")
+            print(f"  {'CE ' + str(int(opts['ce_strike'])):<10}  "
+                  f"LTP: {opts['ce_ltp']:>7.2f}  "
+                  f"OI: {opts['ce_oi']:>10,}  "
+                  f"ΔOI: {opts['ce_chg_oi']:>+10,}")
+            print(f"  {'PE ' + str(int(opts['pe_strike'])):<10}  "
+                  f"LTP: {opts['pe_ltp']:>7.2f}  "
+                  f"OI: {opts['pe_oi']:>10,}  "
+                  f"ΔOI: {opts['pe_chg_oi']:>+10,}")
+            # CE trade levels (approximate: buy CE LTP, SL = 50% of CE LTP)
+            ce_buy = opts["ce_ltp"]
+            ce_sl  = round(ce_buy * 0.50, 2)
+            ce_t1  = round(ce_buy + (levels["risk"] * 1.5 * 0.5), 2)   # delta ≈ 0.5 for ATM
+            ce_t2  = round(ce_buy + (levels["risk"] * 2.0 * 0.5), 2)
+            print(f"  CE trade: Buy {ce_buy:.2f}  |  SL {ce_sl:.2f}  |  T1 {ce_t1:.2f}  |  T2 {ce_t2:.2f}")
+        else:
+            print(f"  Options  : data unavailable")
+
+        print(f"  {sep}\n")
+
     confirmed = result["volume_confirmed"].sum()
-    print(f"  Volume-confirmed signals: {confirmed}/{len(result)}")
-    print(sep)
+    print(f"Volume-confirmed signals: {confirmed}/{len(result)}")
 
     if failed:
         print(f"\nSkipped ({len(failed)}): {', '.join(failed[:20])}"
