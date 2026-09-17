@@ -1,11 +1,12 @@
 """
-Runner for the Hammer-in-Downtrend screener on NSE F&O stocks.
+Runner for the Hammer-in-Downtrend screener on NSE F&O stocks and indices.
 
 Timeframe : 15-minute candles (last 5 trading days via yfinance)
-Data      : yfinance (.NS suffix) for equity; nselib for options
+Data      : yfinance (.NS suffix) for equity, ^ prefix for indices; nselib for options
 F&O list  : fetched dynamically from nselib.capital_market.fno_equity_list()
+            + nselib.capital_market.fno_index_list()
 
-Output    : Matching stocks + trade levels + nearest-expiry ATM CE/PE options.
+Output    : Matching stocks/indices + trade levels + nearest-expiry ATM CE/PE options.
 """
 
 import os
@@ -30,30 +31,52 @@ except ModuleNotFoundError:
         from hammer_downtrend_screener import screen_hammer_in_downtrend
 
 
+# yfinance tickers for F&O index symbols (confirmed to have 15-min data)
+_INDEX_TICKER_MAP: dict[str, str] = {
+    "NIFTY":      "^NSEI",
+    "BANKNIFTY":  "^NSEBANK",
+    "FINNIFTY":   "^CNXFIN",
+    "MIDCPNIFTY": "^NSMIDCP",
+}
+
+
 # ---------------------------------------------------------------------------
 # F&O symbol list
 # ---------------------------------------------------------------------------
 
 def _get_fno_symbols() -> list[str]:
+    symbols: list[str] = []
     try:
         from nselib import capital_market
-        df = capital_market.fno_equity_list()
-        if df is not None and not df.empty and "symbol" in df.columns:
-            return df["symbol"].dropna().str.strip().tolist()
+        eq_df = capital_market.fno_equity_list()
+        if eq_df is not None and not eq_df.empty and "symbol" in eq_df.columns:
+            symbols = eq_df["symbol"].dropna().str.strip().tolist()
     except Exception:
         pass
-    return [
-        "ADANIENT", "ADANIPORTS", "APOLLOHOSP", "ASIANPAINT", "AXISBANK",
-        "BAJAJ-AUTO", "BAJAJFINSV", "BAJFINANCE", "BHARTIARTL", "BPCL",
-        "BRITANNIA", "CIPLA", "COALINDIA", "DIVISLAB", "DRREDDY",
-        "EICHERMOT", "GRASIM", "HCLTECH", "HDFCBANK", "HDFCLIFE",
-        "HEROMOTOCO", "HINDALCO", "HINDUNILVR", "ICICIBANK", "INDUSINDBK",
-        "INFY", "ITC", "JSWSTEEL", "KOTAKBANK", "LT",
-        "M&M", "MARUTI", "NESTLEIND", "NTPC", "ONGC",
-        "POWERGRID", "RELIANCE", "SBILIFE", "SBIN", "SHRIRAMFIN",
-        "SUNPHARMA", "TATACONSUM", "TATAMOTORS", "TATASTEEL", "TCS",
-        "TECHM", "TITAN", "TRENT", "ULTRACEMCO", "WIPRO",
-    ]
+    if not symbols:
+        symbols = [
+            "ADANIENT", "ADANIPORTS", "APOLLOHOSP", "ASIANPAINT", "AXISBANK",
+            "BAJAJ-AUTO", "BAJAJFINSV", "BAJFINANCE", "BHARTIARTL", "BPCL",
+            "BRITANNIA", "CIPLA", "COALINDIA", "DIVISLAB", "DRREDDY",
+            "EICHERMOT", "GRASIM", "HCLTECH", "HDFCBANK", "HDFCLIFE",
+            "HEROMOTOCO", "HINDALCO", "HINDUNILVR", "ICICIBANK", "INDUSINDBK",
+            "INFY", "ITC", "JSWSTEEL", "KOTAKBANK", "LT",
+            "M&M", "MARUTI", "NESTLEIND", "NTPC", "ONGC",
+            "POWERGRID", "RELIANCE", "SBILIFE", "SBIN", "SHRIRAMFIN",
+            "SUNPHARMA", "TATACONSUM", "TATAMOTORS", "TATASTEEL", "TCS",
+            "TECHM", "TITAN", "TRENT", "ULTRACEMCO", "WIPRO",
+        ]
+
+    try:
+        from nselib import capital_market
+        idx_df = capital_market.fno_index_list()
+        if idx_df is not None and not idx_df.empty and "symbol" in idx_df.columns:
+            idx_syms = idx_df["symbol"].dropna().str.strip().tolist()
+            symbols += [s for s in idx_syms if s in _INDEX_TICKER_MAP]
+    except Exception:
+        pass
+
+    return symbols
 
 
 # ---------------------------------------------------------------------------
@@ -62,7 +85,8 @@ def _get_fno_symbols() -> list[str]:
 
 def _fetch_15min(symbol: str) -> pd.DataFrame | None:
     try:
-        df = yf.download(symbol + ".NS", period="5d", interval="15m",
+        yf_ticker = _INDEX_TICKER_MAP.get(symbol, symbol + ".NS")
+        df = yf.download(yf_ticker, period="5d", interval="15m",
                          progress=False, auto_adjust=True)
         if df is None or df.empty:
             return None
@@ -131,14 +155,15 @@ def _get_atm_options(symbol: str, spot: float) -> dict:
     if from_dt == to_dt:
         from_dt = (today - timedelta(days=6)).strftime("%d-%m-%Y")
 
+    instrument = "OPTIDX" if symbol in _INDEX_TICKER_MAP else "OPTSTK"
     result: dict = {}
     try:
         ce_df = derivatives.option_price_volume_data(
-            symbol=symbol, instrument="OPTSTK", option_type="CE",
+            symbol=symbol, instrument=instrument, option_type="CE",
             from_date=from_dt, to_date=to_dt
         )
         pe_df = derivatives.option_price_volume_data(
-            symbol=symbol, instrument="OPTSTK", option_type="PE",
+            symbol=symbol, instrument=instrument, option_type="PE",
             from_date=from_dt, to_date=to_dt
         )
     except Exception:
@@ -192,7 +217,7 @@ def _get_atm_options(symbol: str, spot: float) -> dict:
 
 def main():
     symbols = _get_fno_symbols()
-    print("Hammer-in-Downtrend Screener  |  F&O Stocks  |  15-min timeframe")
+    print("Hammer-in-Downtrend Screener  |  F&O Stocks + Indices  |  15-min timeframe")
     print(f"F&O universe: {len(symbols)} symbols\n")
 
     # --- Step 1: fetch 15-min price data ---
