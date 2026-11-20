@@ -120,7 +120,7 @@ def main():
     # needed onto the GPU for each op. Much lower peak VRAM than enable_model_cpu_offload,
     # at the cost of noticeably slower generation. Necessary at this VRAM tier for this model.
     pipe.enable_sequential_cpu_offload()
-    pipe.enable_vae_slicing()
+    pipe.vae.enable_slicing()
     pipe.enable_attention_slicing()
 
     print("Generating video (this can take several minutes on 6GB with CPU offload)...")
