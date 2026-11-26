@@ -38,8 +38,8 @@ class Fruit:
         self.body, self.flesh, self.r = FRUITS[self.kind]
         self.x = random.uniform(self.r + 20, FRAME_W - self.r - 20)
         self.y = -self.r
-        self.vx = random.uniform(-60, 60)
-        self.vy = random.uniform(180, 320)
+        self.vx = random.uniform(-35, 35)
+        self.vy = random.uniform(90, 170)
 
     def update(self, dt):
         self.x += self.vx * dt
@@ -189,7 +189,7 @@ def main():
 
                 if now >= next_spawn and len(fruits) < MAX_FRUITS:
                     fruits.append(Fruit())
-                    next_spawn = now + random.uniform(0.4, 1.1)
+                    next_spawn = now + random.uniform(0.8, 1.8)
 
                 for f in fruits:
                     f.update(dt)
