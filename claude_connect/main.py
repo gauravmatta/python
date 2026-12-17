@@ -1,6 +1,6 @@
 import os
 
-from anthropic import Anthropic
+from anthropic import Anthropic, AuthenticationError
 from dotenv import load_dotenv
 
 load_dotenv()
@@ -33,4 +33,10 @@ def run_claude():
 
 
 if __name__ == "__main__":
-    run_claude()
+    try:
+        run_claude()
+    except AuthenticationError:
+        raise SystemExit(
+            "Authentication failed (HTTP 401). Set ANTHROPIC_AUTH_TOKEN to a valid "
+            "token for the gateway configured in ANTHROPIC_BASE_URL."
+        ) from None
