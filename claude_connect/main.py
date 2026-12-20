@@ -16,19 +16,21 @@ if not auth_token or not base_url:
 client = Anthropic(auth_token=auth_token, base_url=base_url)
 model = os.environ.get("ANTHROPIC_MODEL", "claude-sonnet-4-20250514")
 max_tokens = 1000
+def add_user_message(messages,text):
+    user_message={"role":"user","content":text}
+    messages.append(user_message)
 
+def add_assistant_message(messages,text):
+    assistant_message={"role":"assistant","content":text}
+    messages.append(assistant_message)
 
-def run_claude():
-    response = client.messages.create(
+def chat(messages):
+    message = client.messages.create(
         model=model,
         max_tokens=max_tokens,
-        messages=[
-            {
-                "role": "user",
-                "content": "What is the difference between centrifugal juicer and cold press juicer?",
-            }
-        ],
+        messages=messages,
     )
+    # Invalid way of multiturn conversation
     # response = client.messages.create(
     #     model=model,
     #     max_tokens=max_tokens,
@@ -39,24 +41,21 @@ def run_claude():
     #         }
     #     ],
     # )
-    # response = client.messages.create(
-    #     model=model,
-    #     max_tokens=max_tokens,
-    #     messages=[
-    #         {
-    #             "role":"user",
-    #             "content":"Which are top brands of Cold Press Juicer?"
-    #         }
-    #     ]
-    # )
-    for block in response.content:
+    print(messages)
+    for block in message.content:
         if block.type == "text":
-            print(block.text)
+            return block.text
 
 
 if __name__ == "__main__":
+    messages =[]
     try:
-        run_claude()
+        add_user_message(messages, "What is the difference between cold press and centrifugal juicer?")
+        response=chat(messages)
+        add_assistant_message(messages,response)
+        add_user_message(messages,"How are Dylect nutrimax and nutripro juicers compare them?")
+        response=chat(messages)
+        print(response)
     except AuthenticationError:
         raise SystemExit(
             "Authentication failed (HTTP 401). Set ANTHROPIC_AUTH_TOKEN to a valid "
