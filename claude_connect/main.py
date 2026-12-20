@@ -29,7 +29,29 @@ def run_claude():
             }
         ],
     )
-    print(response.content[0].text)
+    # response = client.messages.create(
+    #     model=model,
+    #     max_tokens=max_tokens,
+    #     messages=[
+    #         {
+    #             "role": "user",
+    #             "content": "Write another sentence?"
+    #         }
+    #     ],
+    # )
+    # response = client.messages.create(
+    #     model=model,
+    #     max_tokens=max_tokens,
+    #     messages=[
+    #         {
+    #             "role":"user",
+    #             "content":"Which are top brands of Cold Press Juicer?"
+    #         }
+    #     ]
+    # )
+    for block in response.content:
+        if block.type == "text":
+            print(block.text)
 
 
 if __name__ == "__main__":
